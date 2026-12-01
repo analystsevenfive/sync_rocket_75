@@ -2,6 +2,8 @@
  * RESIGN FILL — GitHub Actions / Playwright
  * MODE=dry-run กรอกและตรวจสอบโดยไม่บันทึก
  * MODE=submit บันทึกจริงเมื่อ CONFIRM_SUBMIT="SUBMIT <รหัสพนักงาน>"
+ * EMPLOYEE_CODE=ALL ทำทุกแถวที่อนุมัติแล้วทีละรายการ (submit ต้องใช้ CONFIRM_SUBMIT="SUBMIT ALL")
+ *   แถวที่มีใน Rocket แล้วจะข้าม แถวที่ผิดพลาดจะรายงานแล้วทำแถวถัดไปต่อ
  */
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -46,11 +48,7 @@ function parseRows(values) {
   })).filter(row => row.code);
 }
 
-function selectEmployee(rows, employeeCode) {
-  const matches = rows.filter(row => row.code === employeeCode);
-  if (!matches.length) throw new Error(`ไม่พบรหัส ${employeeCode} ในแท็บ ${SOURCE_SHEET_NAME}`);
-  if (matches.length > 1) throw new Error(`พบรหัส ${employeeCode} ซ้ำ ${matches.length} แถว`);
-  const row = matches[0];
+function validateRow(row) {
   // การอนุมัติคือเงื่อนไขหลัก: สถานะ web hr อาจยังเป็น Working จนกว่าจะพ้นวันทำงานสุดท้าย
   if (!row.approved) throw new Error(`ยังไม่อนุมัติ: update statatus rocket ต้องเป็น "${APPROVAL_VALUE}"`);
   if (!DATE.test(row.lastDay)) throw new Error(`วันทำงานสุดท้ายไม่ถูกต้อง: ${row.lastDay || '(ว่าง)'}`);
@@ -59,7 +57,31 @@ function selectEmployee(rows, employeeCode) {
   return row;
 }
 
-async function readEmployee(employeeCode) {
+function selectEmployee(rows, employeeCode) {
+  const matches = rows.filter(row => row.code === employeeCode);
+  if (!matches.length) throw new Error(`ไม่พบรหัส ${employeeCode} ในแท็บ ${SOURCE_SHEET_NAME}`);
+  if (matches.length > 1) throw new Error(`พบรหัส ${employeeCode} ซ้ำ ${matches.length} แถว`);
+  return validateRow(matches[0]);
+}
+
+// ทุกแถวที่อนุมัติแล้ว ตามลำดับในชีต: แยกแถวที่พร้อมกรอก กับแถวที่ข้อมูลไม่ครบ/รหัสซ้ำ
+function selectApproved(rows) {
+  const counts = new Map();
+  for (const row of rows) counts.set(row.code, (counts.get(row.code) || 0) + 1);
+  const ready = [];
+  const invalid = [];
+  for (const row of rows.filter(item => item.approved)) {
+    try {
+      if (counts.get(row.code) > 1) throw new Error(`พบรหัส ${row.code} ซ้ำ ${counts.get(row.code)} แถว`);
+      ready.push(validateRow(row));
+    } catch (error) {
+      invalid.push({ code: row.code, sheetRow: row.sheetRow, error: error.message });
+    }
+  }
+  return { ready, invalid };
+}
+
+async function readSheetRows() {
   const sheets = await sheetsLib.getSheetsClient();
   const meta = await sheets.spreadsheets.get({
     spreadsheetId: SOURCE_SPREADSHEET_ID, fields: 'sheets.properties(title)'
@@ -70,7 +92,7 @@ async function readEmployee(employeeCode) {
   const result = await sheets.spreadsheets.values.get({
     spreadsheetId: SOURCE_SPREADSHEET_ID, range: `'${SOURCE_SHEET_NAME}'!A:O`
   });
-  return selectEmployee(parseRows(result.data.values || []), employeeCode);
+  return parseRows(result.data.values || []);
 }
 
 async function fillForm(page, row) {
@@ -81,7 +103,9 @@ async function fillForm(page, row) {
   // ป้องกันการบันทึกใบลาออกซ้ำ ก่อนเปิดหรือกรอกฟอร์ม
   const existingRows = page.locator('table tbody tr').filter({ hasText: row.code });
   if (await existingRows.count()) {
-    throw new Error(`รหัส ${row.code} มีรายการลาออกใน Rocket อยู่แล้ว`);
+    const error = new Error(`รหัส ${row.code} มีรายการลาออกใน Rocket อยู่แล้ว`);
+    error.alreadyRecorded = true;
+    throw error;
   }
   await page.waitForFunction(() =>
     typeof window.ModalResigntion === 'function' && typeof window.searchEmployee === 'function');
@@ -170,42 +194,91 @@ async function main() {
   const { chromium } = require(playwrightPath);
   const employeeCode = String(process.env.EMPLOYEE_CODE || '').trim();
   const mode = String(process.env.MODE || 'dry-run').trim().toLowerCase();
-  if (!/^\d{6,8}$/.test(employeeCode)) throw new Error('EMPLOYEE_CODE must contain 6-8 digits');
+  const all = employeeCode.toUpperCase() === 'ALL';
+  const target = all ? 'ALL' : employeeCode;
+  if (!all && !/^\d{6,8}$/.test(employeeCode)) throw new Error('EMPLOYEE_CODE must contain 6-8 digits or be ALL');
   if (!['dry-run', 'submit'].includes(mode)) throw new Error('MODE must be dry-run or submit');
-  if (mode === 'submit' && process.env.CONFIRM_SUBMIT !== `SUBMIT ${employeeCode}`) {
-    throw new Error(`Submit blocked: CONFIRM_SUBMIT must equal "SUBMIT ${employeeCode}"`);
+  if (mode === 'submit' && String(process.env.CONFIRM_SUBMIT || '').trim() !== `SUBMIT ${target}`) {
+    throw new Error(`Submit blocked: CONFIRM_SUBMIT must equal "SUBMIT ${target}"`);
   }
-  const row = await readEmployee(employeeCode);
-  console.log(`Validated sheet row ${row.sheetRow} for ${employeeCode}; mode=${mode}`);
-  const auth = await rocket.rocketLogin();
-  // Rocket pages read token/key from localStorage (not a PHPSESSID cookie); the cookie is optional.
-  if (!auth.token || !auth.key) throw new Error('Rocket login did not return token/key');
-  const sessionId = String(auth.cookie || '').match(/PHPSESSID=([^;]+)/i)?.[1];
-  await fs.mkdir(SCREENSHOT_DIR, { recursive: true });
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const context = await browser.newContext({ locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
-    await context.addInitScript(({ token, key }) => {
-      if (/(^|\.)rocket75\.com$/.test(location.hostname)) {
-        localStorage.setItem('token', token);
-        localStorage.setItem('key', key);
-      }
-    }, { token: auth.token, key: auth.key });
-    if (sessionId) {
-      await context.addCookies([{ name: 'PHPSESSID', value: sessionId, domain: 'rocket75.com', path: '/', secure: true }]);
+  const sheetRows = await readSheetRows();
+  const done = [];
+  const skipped = [];
+  const failed = [];
+  let rows;
+  if (all) {
+    const { ready, invalid } = selectApproved(sheetRows);
+    for (const item of invalid) {
+      console.error(`Row ${item.sheetRow} (${item.code}) not filled: ${item.error}`);
+      failed.push(item.code);
     }
-    const page = await context.newPage();
+    rows = ready;
+    console.log(`Approved rows: ${ready.length + invalid.length}, ready: ${ready.length}, ` +
+      `invalid: ${invalid.length}; mode=${mode}`);
+  } else {
+    rows = [selectEmployee(sheetRows, employeeCode)];
+    console.log(`Validated sheet row ${rows[0].sheetRow} for ${employeeCode}; mode=${mode}`);
+  }
+  if (rows.length) {
+    const auth = await rocket.rocketLogin();
+    // Rocket pages read token/key from localStorage (not a PHPSESSID cookie); the cookie is optional.
+    if (!auth.token || !auth.key) throw new Error('Rocket login did not return token/key');
+    const sessionId = String(auth.cookie || '').match(/PHPSESSID=([^;]+)/i)?.[1];
+    await fs.mkdir(SCREENSHOT_DIR, { recursive: true });
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const context = await browser.newContext({ locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
+      await context.addInitScript(({ token, key }) => {
+        if (/(^|\.)rocket75\.com$/.test(location.hostname)) {
+          localStorage.setItem('token', token);
+          localStorage.setItem('key', key);
+        }
+      }, { token: auth.token, key: auth.key });
+      if (sessionId) {
+        await context.addCookies([{ name: 'PHPSESSID', value: sessionId, domain: 'rocket75.com', path: '/', secure: true }]);
+      }
+      // ทีละรายการ: เปิดหน้าใหม่ทุกแถว เพื่อให้ตรวจรายการซ้ำจากรายการล่าสุดหลังบันทึกแถวก่อนหน้า
+      for (const [index, row] of rows.entries()) {
+        console.log(`[${index + 1}/${rows.length}] ${row.code} (sheet row ${row.sheetRow})`);
+        try {
+          await processRow(context, row, mode);
+          done.push(row.code);
+        } catch (error) {
+          if (!all) throw error;
+          if (error.alreadyRecorded) {
+            console.log(`Skipped ${row.code}: ${error.message}`);
+            skipped.push(row.code);
+          } else {
+            console.error(`Failed ${row.code}: ${error.message}`);
+            failed.push(row.code);
+          }
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+  if (all) {
+    console.log(`Summary: ${mode === 'submit' ? 'submitted' : 'verified'} ${done.length}, ` +
+      `already in Rocket ${skipped.length}, failed ${failed.length}`);
+    if (failed.length) throw new Error(`${failed.length} row(s) failed: ${failed.join(', ')}`);
+  }
+}
+
+async function processRow(context, row, mode) {
+  const page = await context.newPage();
+  try {
     const filled = await fillForm(page, row);
-    console.log(`Filled and verified ${employeeCode} (${filled.fullName}); reason=${filled.reason}`);
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, `${employeeCode}-filled.png`), fullPage: true });
+    console.log(`Filled and verified ${row.code} (${filled.fullName}); reason=${filled.reason}`);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, `${row.code}-filled.png`), fullPage: true });
     if (mode === 'submit') {
-      await submitForm(page, employeeCode);
-      await page.screenshot({ path: path.join(SCREENSHOT_DIR, `${employeeCode}-submitted.png`), fullPage: true });
+      await submitForm(page, row.code);
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, `${row.code}-submitted.png`), fullPage: true });
     } else {
-      console.log('DRY RUN complete: no submit button was clicked.');
+      console.log(`DRY RUN ${row.code}: no submit button was clicked.`);
     }
   } finally {
-    await browser.close();
+    await page.close();
   }
 }
 
@@ -213,4 +286,4 @@ if (require.main === module) main().catch(error => {
   console.error('Resign fill failed:', error.message);
   process.exit(1);
 });
-module.exports = { parseRows, selectEmployee, REQUIRED_HEADERS };
+module.exports = { parseRows, selectEmployee, selectApproved, REQUIRED_HEADERS };

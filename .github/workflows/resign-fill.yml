@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       employee_code:
-        description: Employee code (6-8 digits)
+        description: Employee code (6-8 digits), or ALL for every approved row (one at a time)
         required: true
         type: string
       mode:
@@ -14,7 +14,7 @@ on:
         type: choice
         options: [dry-run, submit]
       confirm_submit:
-        description: For submit, type SUBMIT followed by a space and employee code
+        description: For submit, type SUBMIT followed by a space and the employee code (or ALL)
         required: false
         type: string
 

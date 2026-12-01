@@ -51,3 +51,25 @@ test('reads the live sheet layout (working status web hr / สาเหตุ)',
   assert.equal(row.effectiveDate, '15/11/2026');
   assert.equal(row.reason, 'ออกผิดระเบียบ ไม่แจ้งก่อน 30 วัน');
 });
+test('ALL mode selects every approved row in sheet order and reports invalid ones', () => {
+  const { selectApproved } = require('../../HR/resign-fill');
+  const second = employee.slice();
+  second[0] = '0426028';
+  const notApproved = employee.slice();
+  notApproved[0] = '0426029';
+  notApproved[15] = '';
+  const missingReason = employee.slice();
+  missingReason[0] = '0426030';
+  missingReason[14] = '';
+  const { ready, invalid } = selectApproved(parseRows([header, employee, notApproved, second, missingReason]));
+  assert.deepEqual(ready.map(row => row.code), ['0426027', '0426028']);
+  assert.deepEqual(invalid.map(item => [item.code, item.sheetRow]), [['0426030', 5]]);
+  assert.match(invalid[0].error, /สาเหตุลาออกว่าง/);
+});
+test('ALL mode refuses duplicate employee codes instead of filling twice', () => {
+  const { selectApproved } = require('../../HR/resign-fill');
+  const { ready, invalid } = selectApproved(parseRows([header, employee, employee]));
+  assert.equal(ready.length, 0);
+  assert.equal(invalid.length, 2);
+  assert.match(invalid[0].error, /ซ้ำ 2 แถว/);
+});
