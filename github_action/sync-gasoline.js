@@ -313,6 +313,12 @@ async function getSheetsClient() {
 
 
 
+// ลิงก์ซับทิกเก็ตในชีท Gasoline Detail ให้ใช้หน้า _fast เสมอ
+// (ticket_checkrepair_view.php?id=X -> ticket_checkrepair_view_fast.php?id=X)
+function toFastCheckRepairUrl(url) {
+  return String(url || '').replace(/ticket_checkrepair_view\.php\?/i, 'ticket_checkrepair_view_fast.php?');
+}
+
 // แทนที่ getTicketNoToUrlMap_ ใน gasoline.js — join
 // URL จากชีท Tickets ด้วย Ticket No (หา column โดย
 // อ่านชื่อ header จริง ไม่ hardcode ตำแหน่งคอลัมน์)
@@ -344,7 +350,7 @@ async function getTicketNoToUrlMap(sheets, spreadsheetId) {
   for (let i = dataStartIndex; i < values.length; i++) {
     const row = values[i];
     const ticketNo = row[ticketNoCol];
-    const url = (row[urlCol] || '').trim();
+    const url = toFastCheckRepairUrl((row[urlCol] || '').trim());
     if (ticketNo && url) {
       map[String(ticketNo).trim()] = url;
     }
@@ -539,7 +545,7 @@ async function buildRowIndex(sheets, spreadsheetId, sheetName, sheetId, range, t
 
   ticketRows.forEach(function(row) {
     const ticketNo = String(row[2] || '').trim();
-    const existingUrl = String(row[10] || '').trim();
+    const existingUrl = toFastCheckRepairUrl(String(row[10] || '').trim());
     if (ticketNo && existingUrl) {
       if (!urlToTicketMap[existingUrl]) {
         urlToTicketMap[existingUrl] = ticketNo;
@@ -565,8 +571,8 @@ async function buildRowIndex(sheets, spreadsheetId, sheetName, sheetId, range, t
     const ticketNo = String(row[2] || '').trim();
     const techName = String(row[4] || '').trim(); // Col E: Technician Name
     const allTechs = String(row[5] || '').trim();
-    const existingUrl = String(row[10] || '').trim();
-    const review = String(row[11] || '').trim();
+    const existingUrl = toFastCheckRepairUrl(String(row[10] || '').trim());
+    const review =String(row[11] || '').trim();
     const note = String(row[12] || '').trim();
     const rowNum = i + 3;
 
@@ -1090,7 +1096,7 @@ async function fetchTicketInfoFromRocket(auth, ticketNo, jobNo, arrivedDate) {
     // (เดิมเดาซับใบแรก ทำให้ .R02 ได้ลิงก์ของ .R01)
     let foundUrl = '';
     if (matchedSubId) {
-      foundUrl = `${rocket.ROCKET_BASE}/main/ticket_checkrepair_view.php?id=${matchedSubId}`;
+      foundUrl = `${rocket.ROCKET_BASE}/main/ticket_checkrepair_view_fast.php?id=${matchedSubId}`;
     } else {
       foundUrl = `${rocket.ROCKET_BASE}/main/ticket_view.php?id=${parentId}`;
     }

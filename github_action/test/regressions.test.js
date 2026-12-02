@@ -990,7 +990,8 @@ test('gasoline drops existing URLs shared by sibling sub-tickets so they are re-
 
   assert.equal(ctx.existingUrls['BKRM0926-000699.R01'], undefined);
   assert.equal(ctx.existingUrls['BKRM0926-000699.R02'], undefined);
-  assert.equal(ctx.existingUrls['BKRM1026-000442.R02'], ownUrl);
+  // URL เดิมแบบหน้าเต็มถูกแปลงเป็นหน้า _fast
+  assert.equal(ctx.existingUrls['BKRM1026-000442.R02'], 'https://rocket75.com/main/ticket_checkrepair_view_fast.php?id=222');
 });
 
 test('gasoline drops an existing URL that the Tickets sheet assigns to a different sub-ticket', async () => {
