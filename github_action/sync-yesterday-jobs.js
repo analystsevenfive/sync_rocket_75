@@ -142,6 +142,15 @@ function extractParentStatusSummaryMap(html) {
 }
 
 
+function applyParentOverviewData(tickets, overviewMap) {
+  tickets.forEach(function(t) {
+    const parentId = String(t.parentTicketId || t.ticketId || '');
+    const overview = overviewMap[parentId] || {};
+    t.customerType = overview.customerType || t.customerType || '';
+  });
+}
+
+
 function computeTargetDateRange(overrideDate, baseDate = new Date()) {
   const raw = (overrideDate || '').trim();
   if (raw) {
@@ -293,6 +302,22 @@ async function main() {
     t.status1 = statusSummary.active || ticketStatus || '';
     t.status2 = statusSummary.all || ticketStatus || '';
   });
+
+  const overviewMap = {};
+  const overviewParentIds = [...new Set(yesterdayTickets.map(function(t) {
+    return t.parentTicketId || t.ticketId;
+  }).filter(Boolean))];
+  if (overviewParentIds.length > 0) {
+    console.log('กำลังดึงประเภทลูกค้าจาก Overview สำหรับ ' + overviewParentIds.length + ' parent tickets...');
+    const overviewResults = await rocket.mapConcurrentStrict(overviewParentIds, PARENT_CONCURRENCY, async function(parentId) {
+      const html = await rocket.getOverviewHtml(parentId, auth);
+      return { parentId: String(parentId), data: rocket.parseOverviewHtml(html) };
+    });
+    overviewResults.forEach(function(r) {
+      if (r && !r.__error && r.data) overviewMap[r.parentId] = r.data;
+    });
+  }
+  applyParentOverviewData(yesterdayTickets, overviewMap);
 
   // ==========================================
   // 4. FETCH INSPECTION STATUS, ACTIVE STAGE & SALES INVOICE (ดูการตรวจงาน, Active Stage & เลขที่บิลขาย)

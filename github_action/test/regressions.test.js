@@ -755,7 +755,7 @@ test('Yesterday Jobs writes the active status as Status 1 and all badges as Stat
   assert.equal(row[status2Idx], summary.all);
 });
 
-test('Yesterday Jobs includes Customer Type from ticket detail after Customer Code', () => {
+test('Yesterday Jobs includes Customer Type from parent overview after Customer Code', () => {
   const script = loadScript('sync-yesterday-jobs.js');
   const source = fs.readFileSync(path.join(__dirname, '..', 'sync-yesterday-jobs.js'), 'utf8');
   const headerMatch = source.match(/const\s+HEADERS\s*=\s*\[([\s\S]*?)\];/);
@@ -764,13 +764,14 @@ test('Yesterday Jobs includes Customer Type from ticket detail after Customer Co
   const customerTypeIdx = headers.indexOf('Customer Type');
   assert.equal(customerTypeIdx, customerCodeIdx + 1);
 
-  const detail = rocket.parseTicketDetail(`
-    <h1>BKRM1226-000350.R01</h1><div>รายการ Ticket</div>
+  const overview = rocket.parseOverviewHtml(`
     <dl><dt>รหัสลูกค้า :</dt><dd>000123</dd>
     <dt>ประเภทลูกค้า :</dt><dd>เครดิต</dd></dl>
-  `, '100');
-  assert.equal(detail.customerType, 'เครดิต');
+  `);
+  assert.equal(overview.customerType, 'เครดิต');
 
+  const detail = { ticketId: '101', parentTicketId: '100' };
+  script.applyParentOverviewData([detail], { '100': overview });
   const row = script.jobToRow(detail, '2026-12-15 10:00:00');
   assert.equal(row.length, headers.length);
   assert.equal(row[customerTypeIdx], 'เครดิต');
@@ -980,6 +981,8 @@ for (const scriptName of ['sync-tomorrow-plan.js', 'sync-yesterday-jobs.js', 'sy
         getParentPageHtml: async () => '',
         parseCurrentJobType: () => '',
         extractTicketStatus: () => '',
+        getOverviewHtml: async () => '',
+        parseOverviewHtml: () => ({}),
         getModalProductHtml: async () => '',
         parseSalesInvoiceNo: () => ''
       },

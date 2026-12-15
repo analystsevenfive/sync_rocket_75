@@ -901,7 +901,6 @@ function parseTicketDetail(html, ticketId) {
     customer: getDtValue(html, 'ลูกค้า'),
     branch: getDtValue(html, 'สาขา'),
     customerCode: getDtValue(html, 'รหัสลูกค้า') || '',
-    customerType: getDtValue(html, 'ประเภทลูกค้า'),
     contact: getDtValue(html, 'ผู้ติดต่อ'),
     phone: getDtValue(html, 'เบอร์โทร'),
     problem: getDtValue(html, 'อาการเสีย'),
