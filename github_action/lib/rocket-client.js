@@ -401,16 +401,19 @@ function resolveAppointmentRange(defaultRange, fromInput, toInput) {
   function parseInput(value, fallback) {
     const input = String(value || '').trim();
     if (!input) return fallback;
-    const match = /^(\d{4})([-/])(\d{2})\2(\d{2})$/.exec(input);
-    if (!match) throw new Error(`Invalid appointment date "${input}"; use YYYY-MM-DD or YYYY/MM/DD`);
-    const year = Number(match[1]);
-    const month = Number(match[3]);
-    const day = Number(match[4]);
+    const yearFirst = /^(\d{4})([-/])(\d{2})\2(\d{2})$/.exec(input);
+    const dayFirst = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(input);
+    if (!yearFirst && !dayFirst) {
+      throw new Error(`Invalid appointment date "${input}"; use YYYY-MM-DD, YYYY/MM/DD, or DD/MM/YYYY`);
+    }
+    const year = Number(yearFirst ? yearFirst[1] : dayFirst[3]);
+    const month = Number(yearFirst ? yearFirst[3] : dayFirst[2]);
+    const day = Number(yearFirst ? yearFirst[4] : dayFirst[1]);
     const actual = new Date(Date.UTC(year, month - 1, day));
     if (actual.getUTCFullYear() !== year || actual.getUTCMonth() + 1 !== month || actual.getUTCDate() !== day) {
       throw new Error(`Invalid appointment date "${input}"`);
     }
-    return `${match[1]}-${match[3]}-${match[4]}`;
+    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   }
 
   const fromKey = parseInput(fromInput, appointmentDateKey(defaultRange.dateParts));
