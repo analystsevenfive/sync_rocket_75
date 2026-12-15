@@ -724,6 +724,36 @@ test('Tomorrow Plan, Yesterday Jobs, and Daily Repair include Product Code colum
   }
 });
 
+test('Yesterday Jobs writes the active status as Status 1 and all badges as Status 2', () => {
+  const script = loadScript('sync-yesterday-jobs.js');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'sync-yesterday-jobs.js'), 'utf8');
+  const headerMatch = source.match(/const\s+HEADERS\s*=\s*\[([\s\S]*?)\];/);
+  const headers = eval(`[${headerMatch[1]}]`);
+  const status1Idx = headers.indexOf('Status 1');
+  const status2Idx = headers.indexOf('Status 2');
+
+  assert.equal(headers.includes('Active Stage'), false);
+  assert.equal(status2Idx, status1Idx + 1);
+
+  const html = `<table><tr>
+    <td><a href="ticket_view.php?id=3098718035">BKRM1226-000350</a></td>
+    <td>Creator</td><td>Customer</td><td>Machine</td>
+    <td>
+      <span class="badge badge-light-success">ส่งเอกสารหน้าบ้านแล้ว</span>
+      <span class="badge badge-light-success">เบิกอะไหล่หน้าบ้านแล้ว</span>
+      <span class="badge badge-light-info">รอหัวหน้าซ่อม</span>
+    </td>
+  </tr></table>`;
+  const summary = script.extractParentStatusSummaryMap(html)['3098718035'];
+  assert.equal(summary.active, 'รอหัวหน้าซ่อม');
+  assert.equal(summary.all, 'ส่งเอกสารหน้าบ้านแล้ว, เบิกอะไหล่หน้าบ้านแล้ว, รอหัวหน้าซ่อม');
+
+  const row = script.jobToRow({ status1: summary.active, status2: summary.all }, '2026-12-15 10:00:00');
+  assert.equal(row.length, headers.length);
+  assert.equal(row[status1Idx], 'รอหัวหน้าซ่อม');
+  assert.equal(row[status2Idx], summary.all);
+});
+
 test('Daily Repair includes Status 1, Status 2, and Status 3 columns right after Active Stage', () => {
   const file = path.join(__dirname, '..', 'sync-daily-repair.js');
   const scriptContent = fs.readFileSync(file, 'utf8');

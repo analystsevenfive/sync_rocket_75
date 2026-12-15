@@ -31,7 +31,8 @@ const HEADERS = [
   'End Time',
   'Working Time',
   'Inspection Status',
-  'Active Stage',
+  'Status 1',
+  'Status 2',
   'Sales Invoice No.',
   'Customer',
   'Branch',
@@ -70,7 +71,8 @@ function jobToRow(d, lastSync) {
     d.endTime || '',
     workingTime ? "'" + workingTime : '',
     d.inspectionStatus || '',
-    d.activeStage || '',
+    d.status1 || '',
+    d.status2 || '',
     forceTextIfNumeric(d.salesInvoiceNo),
     d.customer,
     d.branch,
@@ -89,6 +91,52 @@ function jobToRow(d, lastSync) {
 }
 
 
+
+
+function extractParentStatusSummaryMap(html) {
+  const map = {};
+  if (!html || typeof html !== 'string') return map;
+
+  const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+  let rowMatch;
+  while ((rowMatch = rowRegex.exec(html)) !== null) {
+    const rowHtml = rowMatch[1];
+    const parentMatch = rowHtml.match(/ticket_view\.php\?id=(\d+)/i);
+    if (!parentMatch) continue;
+
+    const parentId = parentMatch[1];
+    const ticketNoMatch = rowHtml.match(/([A-Z]{2,4}[0-9]{4}-[0-9]+)/i);
+    const parentTicketNo = ticketNoMatch ? ticketNoMatch[1] : '';
+    const cells = [];
+    const cellRegex = /<td[^>]*>([\s\S]*?)<\/td>/gi;
+    let cellMatch;
+    while ((cellMatch = cellRegex.exec(rowHtml)) !== null) cells.push(cellMatch[1]);
+    if (cells.length <= 4) continue;
+
+    const statuses = [];
+    const activeStatuses = [];
+    const badgeRegex = /<(?:span|label|div|button|a)[^>]*class=["']([^"']*\bbadge\b[^"']*)["'][^>]*>([\s\S]*?)<\/(?:span|label|div|button|a)>/gi;
+    let badgeMatch;
+    while ((badgeMatch = badgeRegex.exec(cells[4])) !== null) {
+      const className = badgeMatch[1];
+      const text = rocket.cleanText(badgeMatch[2].replace(/<[^>]+>/g, ''));
+      if (!text || text.toLowerCase() === 'active') continue;
+      statuses.push(text);
+      if (/(?:^|\s)(?:active|badge-(?:light-)?(?:info|primary))(?:\s|$)/i.test(className)) {
+        activeStatuses.push(text);
+      }
+    }
+
+    const summary = {
+      active: [...new Set(activeStatuses)].join(', '),
+      all: [...new Set(statuses)].join(', ')
+    };
+    if (!summary.all) continue;
+    map[parentId] = summary;
+    if (parentTicketNo) map[parentTicketNo] = summary;
+  }
+  return map;
+}
 
 
 function computeTargetDateRange(overrideDate, baseDate = new Date()) {
@@ -144,6 +192,7 @@ async function main() {
   const parentIds = rocket.extractParentTicketIds(parentHtml);
   const parentToProductMap = rocket.extractParentToProductIdMap(parentHtml);
   const parentToCustomerCodeMap = rocket.extractParentToCustomerCodeMap(parentHtml);
+  const parentStatusSummaryMap = extractParentStatusSummaryMap(parentHtml);
   console.log('PARENT TICKETS ที่พบจากการค้นหา: ' + parentIds.length + ' (แมป Product ID ได้: ' + Object.keys(parentToProductMap).length + ', Customer Code ได้: ' + Object.keys(parentToCustomerCodeMap).length + ')');
 
 
@@ -234,6 +283,12 @@ async function main() {
                      parentToCustomerCodeMap[String(t.parentTicketId)] ||
                      parentToCustomerCodeMap[parentNo] ||
                      '';
+    const statusSummary = parentStatusSummaryMap[String(t.parentTicketId)] ||
+                          parentStatusSummaryMap[parentNo] ||
+                          {};
+    const ticketStatus = (t.status && String(t.status).toLowerCase() !== 'active') ? t.status : '';
+    t.status1 = statusSummary.active || ticketStatus || '';
+    t.status2 = statusSummary.all || ticketStatus || '';
   });
 
   // ==========================================
