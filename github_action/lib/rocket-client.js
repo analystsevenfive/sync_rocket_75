@@ -1038,6 +1038,37 @@ function parseOverviewHtml(html) {
 
 
 
+function parseThaiAddress(address) {
+
+  const text = cleanText(address || '');
+  if (!text) {
+    return { subdistrict: '', district: '', road: '', province: '' };
+  }
+
+  function valueAfter(label, nextLabels) {
+    const followingLabel = nextLabels.length ? '|\\s+(?:' + nextLabels.join('|') + ')' : '';
+    const next = '(?=\\s+\\d{5}(?:\\s|$)' + followingLabel + '|$)';
+    const match = text.match(new RegExp('(?:^|\\s)(?:' + label + ')\\s*([^,]+?)' + next, 'i'));
+    return match ? match[1].trim() : '';
+  }
+
+  const provinceLabels = ['จังหวัด', 'จ\\.', 'กรุงเทพมหานคร', 'กรุงเทพฯ', 'กทม\\.?'];
+  const subdistrict = valueAfter('แขวง|ตำบล|ต\\.', ['เขต', 'อำเภอ', 'อ\\.'].concat(provinceLabels));
+  const district = valueAfter('เขต|อำเภอ|อ\\.', provinceLabels);
+  const road = valueAfter('ถนน|ถ\\.', ['แขวง', 'ตำบล', 'ต\\.', 'เขต', 'อำเภอ', 'อ\\.'].concat(provinceLabels));
+  let province = valueAfter('จังหวัด|จ\\.', []);
+
+  if (!province) {
+    const bangkok = text.match(/(?:^|\s)(กรุงเทพมหานคร|กรุงเทพฯ|กทม\.?)\s*(?:\d{5})?(?:\s|$)/i);
+    province = bangkok ? bangkok[1] : '';
+  }
+
+  return { subdistrict, district, road, province };
+
+}
+
+
+
 /*************************************************
  * INSPECTOR MODAL (ModalView_inspector.php)
  *************************************************/
@@ -1452,6 +1483,7 @@ module.exports = {
   parseCurrentJobType,
   getOverviewHtml,
   parseOverviewHtml,
+  parseThaiAddress,
   getInspectorModalHtml,
   parseInspectorModal,
   getModalProductHtml,

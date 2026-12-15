@@ -39,6 +39,10 @@ const PLAN_HEADERS = [
   'Active Stage',
   'Customer',
   'Branch',
+  'Subdistrict',
+  'District',
+  'Road',
+  'Province',
   'Customer Code',
   'Contact',
   'Phone',
@@ -74,6 +78,10 @@ function planToRow(d, lastSync) {
     d.activeStage || '',
     d.customer,
     d.branch,
+    d.subdistrict || '',
+    d.district || '',
+    d.road || '',
+    d.province || '',
     forceTextIfNumeric(d.customerCode),
     d.contact,
     forceTextIfNumeric(d.phone),
@@ -201,6 +209,28 @@ async function main() {
                      parentToCustomerCodeMap[parentNo] ||
                      '';
   });
+
+  if (tomorrowTickets.length > 0) {
+    const overviewParentIds = [...new Set(tomorrowTickets.map(function(t) {
+      return t.parentTicketId || t.ticketId;
+    }).filter(Boolean))];
+    const addressByParentId = {};
+
+    console.log('กำลังดึงที่อยู่สาขาจากหน้า Overview สำหรับ ' + overviewParentIds.length + ' parent tickets...');
+    await rocket.mapConcurrentStrict(overviewParentIds, PARENT_CONCURRENCY, async function(parentId) {
+      const overviewHtml = await rocket.getOverviewHtml(parentId, auth);
+      const overview = rocket.parseOverviewHtml(overviewHtml);
+      addressByParentId[String(parentId)] = rocket.parseThaiAddress(overview.branchAddress || '');
+    });
+
+    tomorrowTickets.forEach(function(t) {
+      const address = addressByParentId[String(t.parentTicketId || t.ticketId)] || {};
+      t.subdistrict = address.subdistrict || '';
+      t.district = address.district || '';
+      t.road = address.road || '';
+      t.province = address.province || '';
+    });
+  }
 
   if (tomorrowTickets.length > 0) {
     const sentByTicket = await workOrderReport.getWorkOrderSentReport(auth, range.start, range.end);
