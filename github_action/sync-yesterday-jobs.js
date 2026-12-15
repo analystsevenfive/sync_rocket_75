@@ -127,8 +127,9 @@ function extractParentStatusSummaryMap(html) {
       }
     }
 
+    const uniqueActiveStatuses = [...new Set(activeStatuses)];
     const summary = {
-      active: [...new Set(activeStatuses)].join(', '),
+      active: uniqueActiveStatuses[uniqueActiveStatuses.length - 1] || '',
       all: [...new Set(statuses)].join(', ')
     };
     if (!summary.all) continue;

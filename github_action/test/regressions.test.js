@@ -740,13 +740,14 @@ test('Yesterday Jobs writes the active status as Status 1 and all badges as Stat
     <td>Creator</td><td>Customer</td><td>Machine</td>
     <td>
       <span class="badge badge-light-success">ส่งเอกสารหน้าบ้านแล้ว</span>
+      <span class="badge badge-light-info">รอนัดหมายลูกค้า</span>
       <span class="badge badge-light-success">เบิกอะไหล่หน้าบ้านแล้ว</span>
       <span class="badge badge-light-info">รอหัวหน้าซ่อม</span>
     </td>
   </tr></table>`;
   const summary = script.extractParentStatusSummaryMap(html)['3098718035'];
   assert.equal(summary.active, 'รอหัวหน้าซ่อม');
-  assert.equal(summary.all, 'ส่งเอกสารหน้าบ้านแล้ว, เบิกอะไหล่หน้าบ้านแล้ว, รอหัวหน้าซ่อม');
+  assert.equal(summary.all, 'ส่งเอกสารหน้าบ้านแล้ว, รอนัดหมายลูกค้า, เบิกอะไหล่หน้าบ้านแล้ว, รอหัวหน้าซ่อม');
 
   const row = script.jobToRow({ status1: summary.active, status2: summary.all }, '2026-12-15 10:00:00');
   assert.equal(row.length, headers.length);
