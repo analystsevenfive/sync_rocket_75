@@ -755,6 +755,27 @@ test('Yesterday Jobs writes the active status as Status 1 and all badges as Stat
   assert.equal(row[status2Idx], summary.all);
 });
 
+test('Yesterday Jobs includes Customer Type from ticket detail after Customer Code', () => {
+  const script = loadScript('sync-yesterday-jobs.js');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'sync-yesterday-jobs.js'), 'utf8');
+  const headerMatch = source.match(/const\s+HEADERS\s*=\s*\[([\s\S]*?)\];/);
+  const headers = eval(`[${headerMatch[1]}]`);
+  const customerCodeIdx = headers.indexOf('Customer Code');
+  const customerTypeIdx = headers.indexOf('Customer Type');
+  assert.equal(customerTypeIdx, customerCodeIdx + 1);
+
+  const detail = rocket.parseTicketDetail(`
+    <h1>BKRM1226-000350.R01</h1><div>รายการ Ticket</div>
+    <dl><dt>รหัสลูกค้า :</dt><dd>000123</dd>
+    <dt>ประเภทลูกค้า :</dt><dd>เครดิต</dd></dl>
+  `, '100');
+  assert.equal(detail.customerType, 'เครดิต');
+
+  const row = script.jobToRow(detail, '2026-12-15 10:00:00');
+  assert.equal(row.length, headers.length);
+  assert.equal(row[customerTypeIdx], 'เครดิต');
+});
+
 test('Daily Repair includes Status 1, Status 2, and Status 3 columns right after Active Stage', () => {
   const file = path.join(__dirname, '..', 'sync-daily-repair.js');
   const scriptContent = fs.readFileSync(file, 'utf8');
