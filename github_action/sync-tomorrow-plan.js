@@ -39,10 +39,6 @@ const PLAN_HEADERS = [
   'Active Stage',
   'Customer',
   'Branch',
-  'Subdistrict',
-  'District',
-  'Road',
-  'Province',
   'Customer Code',
   'Contact',
   'Phone',
@@ -54,7 +50,11 @@ const PLAN_HEADERS = [
   'Serial',
   'URL',
   'Last Sync',
-  'Work Order Sent Date'
+  'Work Order Sent Date',
+  'Subdistrict',
+  'District',
+  'Road',
+  'Province'
 ];
 
 
@@ -78,10 +78,6 @@ function planToRow(d, lastSync) {
     d.activeStage || '',
     d.customer,
     d.branch,
-    d.subdistrict || '',
-    d.district || '',
-    d.road || '',
-    d.province || '',
     forceTextIfNumeric(d.customerCode),
     d.contact,
     forceTextIfNumeric(d.phone),
@@ -93,7 +89,11 @@ function planToRow(d, lastSync) {
     forceTextIfNumeric(d.serial),
     d.url,
     lastSync,
-    d.workOrderSentDate || ''
+    d.workOrderSentDate || '',
+    d.subdistrict || '',
+    d.district || '',
+    d.road || '',
+    d.province || ''
   ];
 }
 
