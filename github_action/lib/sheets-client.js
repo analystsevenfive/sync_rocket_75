@@ -437,21 +437,26 @@ async function batchUpsert(sheets, spreadsheetId, sheetId, sheetName, headers, c
 // clear the sheet first: a rejected write must leave the last snapshot intact.
 async function writeSnapshot(sheets, spreadsheetId, sheetId, sheetName, headers, rows, summaryText) {
   const width = headers.length;
-  const lastCol = columnLetter(width);
   const name = "'" + sheetName.replace(/'/g, "''") + "'";
   const headerRow = summaryText === undefined ? 1 : 2;
+  const previousHeader = await sheets.spreadsheets.values.get({
+    spreadsheetId, range: name + '!' + headerRow + ':' + headerRow
+  });
+  const previousWidth = ((previousHeader.data.values || [])[0] || []).length;
+  const writeWidth = Math.max(width, previousWidth);
+  const lastCol = columnLetter(writeWidth);
   const values = [headers, ...rows.map(r => Array.isArray(r) ? r : r.row)].map(row => {
     if (!Array.isArray(row) || row.length > width) {
       throw new Error('Invalid snapshot row for ' + sheetName);
     }
-    return Array.from({ length: width }, (_, i) => row[i] == null ? '' : row[i]);
+    return Array.from({ length: writeWidth }, (_, i) => row[i] == null ? '' : row[i]);
   });
-  await ensureGridSize(sheets, spreadsheetId, sheetId, values.length + headerRow - 1, width);
+  await ensureGridSize(sheets, spreadsheetId, sheetId, values.length + headerRow - 1, writeWidth);
   const previous = await sheets.spreadsheets.values.get({
     spreadsheetId, range: name + '!A' + headerRow + ':' + lastCol
   });
   const previousCount = (previous.data.values || []).length;
-  while (values.length < previousCount) values.push(Array(width).fill(''));
+  while (values.length < previousCount) values.push(Array(writeWidth).fill(''));
   const data = [{
     range: name + '!A' + headerRow + ':' + lastCol + (headerRow + values.length - 1),
     values
