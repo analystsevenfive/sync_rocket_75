@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { memoRange, splitDetails, splitTechniciansAndPlates, extractMemoRows,
+const { memoRange, splitDetails, fillFromEditPage, splitTechniciansAndPlates, extractMemoRows,
   memoPdfCandidates, memoApprovalEvidenceCandidates } = require('../sync-memo');
 
 test('vehicle registration is separated from technician names', () => {
@@ -15,6 +15,38 @@ test('vehicle registration is separated from technician names', () => {
 test('Memo range begins on first day of previous Bangkok month', () => {
   assert.deepEqual(memoRange(new Date('2026-10-10T05:00:00Z')),
     { from: '2026-09-01', to: '2026-10-10' });
+});
+
+const editForm = '<label>วันที่ไป <span>*</span></label><input value="17/12/2026">' +
+  '<label>วันที่กลับ *</label><input value="17/12/2026">' +
+  '<label>ที่อยู่</label><textarea disabled>อำเภอเกาะพะงัน สุราษฎร์ธานี 84280</textarea>';
+
+test('Memo uses trip dates and customer address when missing from list', () => {
+  const row = splitDetails('เพื่อเข้าซ่อมเครื่อง ใบงานเลขที่ 25396');
+  fillFromEditPage(row, editForm);
+  assert.deepEqual(row, { province: 'สุราษฎร์ธานี', date: '17 ธันวาคม 2569', countDate: 1 });
+});
+
+test('Memo preserves list fields and counts across years', () => {
+  const row = splitDetails('จ.ชลบุรี');
+  fillFromEditPage(row, editForm.replace('17/12/2026', '2026-12-31').replace('17/12/2026', '01/01/2570'));
+  assert.deepEqual(row, { province: 'ชลบุรี', date: '31 ธันวาคม 2569 - 1 มกราคม 2570', countDate: 2 });
+  const dated = splitDetails('วันที่ 1-3 ธันวาคม 2569');
+  fillFromEditPage(dated, editForm);
+  assert.deepEqual(dated, { province: 'สุราษฎร์ธานี', date: '1-3 ธันวาคม 2569', countDate: 3 });
+});
+
+test('Memo deduplicates abbreviated provinces across jobs', () => {
+  const row = splitDetails('');
+  fillFromEditPage(row, editForm.replace('สุราษฎร์ธานี', 'สุราษฎร์ฯ') +
+    '<label>ที่อยู่</label><textarea>จ.สุราษฎร์ธานี</textarea><label>ที่อยู่</label><textarea>จ.ชุมพร</textarea>');
+  assert.equal(row.province, 'สุราษฎร์ธานี-ชุมพร');
+});
+
+test('Memo leaves incomplete dates and unknown addresses blank', () => {
+  const row = splitDetails('');
+  fillFromEditPage(row, editForm.replace('วันที่กลับ', 'วันที่สร้าง').replace('สุราษฎร์ธานี', ''));
+  assert.deepEqual(row, splitDetails(''));
 });
 
 test('Memo detail yields province and inclusive count of scheduled dates', () => {

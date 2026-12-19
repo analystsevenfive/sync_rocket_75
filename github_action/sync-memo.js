@@ -171,7 +171,56 @@ async function fetchMemoTable(auth, range) {
   throw new Error('No Memo rows could be read from Rocket; keeping previous sheet data');
 }
 
-async function approvalStatus(memo, auth) {
+const provinces = new Set((
+  'กรุงเทพมหานคร กระบี่ กาญจนบุรี กาฬสินธุ์ กำแพงเพชร ขอนแก่น จันทบุรี ฉะเชิงเทรา ชลบุรี ชัยนาท ชัยภูมิ ชุมพร เชียงราย เชียงใหม่ ' +
+  'ตรัง ตราด ตาก นครนายก นครปฐม นครพนม นครราชสีมา นครศรีธรรมราช นครสวรรค์ นนทบุรี นราธิวาส น่าน บึงกาฬ บุรีรัมย์ ' +
+  'ปทุมธานี ประจวบคีรีขันธ์ ปราจีนบุรี ปัตตานี พระนครศรีอยุธยา พะเยา พังงา พัทลุง พิจิตร พิษณุโลก เพชรบุรี เพชรบูรณ์ แพร่ ภูเก็ต ' +
+  'มหาสารคาม มุกดาหาร แม่ฮ่องสอน ยโสธร ยะลา ร้อยเอ็ด ระนอง ระยอง ราชบุรี ลพบุรี ลำปาง ลำพูน เลย ศรีสะเกษ สกลนคร สงขลา ' +
+  'สตูล สมุทรปราการ สมุทรสงคราม สมุทรสาคร สระแก้ว สระบุรี สิงห์บุรี สุโขทัย สุพรรณบุรี สุราษฎร์ธานี สุรินทร์ หนองคาย หนองบัวลำภู ' +
+  'อ่างทอง อำนาจเจริญ อุดรธานี อุตรดิตถ์ อุทัยธานี อุบลราชธานี'
+).split(' '));
+
+function tripDay(value) {
+  const parts = value.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1')
+    .match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!parts) return null;
+  const [day, month, year] = parts.slice(1).map(Number);
+  const name = Object.keys(MONTHS)[month - 1];
+  return name && { day, name, year: year < 2400 ? year + 543 : year };
+}
+
+function fillFromEditPage(parsed, html) {
+  if (parsed.province && parsed.date) return;
+  const addresses = new Set();
+  const dates = {};
+  let previous = 0;
+  const form = html.replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  for (const field of form.matchAll(/<input\b[^>]*>|<textarea\b[^>]*>([\s\S]*?)<\/textarea>/gi)) {
+    const label = rocket.cleanText(form.slice(previous, field.index)).replace(/[\s*:]/g, '');
+    previous = field.index + field[0].length;
+    const value = rocket.cleanText(field[1] ?? field[0].match(/\bvalue\s*=\s*["']([^"']*)["']/i)?.[1] ?? '').trim();
+    if (label.endsWith('วันที่ไป')) dates.start = tripDay(value);
+    if (label.endsWith('วันที่กลับ')) dates.end = tripDay(value);
+    if (!parsed.province && label.endsWith('ที่อยู่')) {
+      const tail = value.replace(/[\s,]*\d{5}\s*$/, '').trim().split(/[\s,]+/).pop();
+      const province = tail.replace(/^(?:จังหวัด|จ\.)/, '')
+        .replace(/^(?:กรุงเทพฯ|กทม\.?)$/, 'กรุงเทพมหานคร')
+        .replace(/^สุราษฎร์ฯ?$/, 'สุราษฎร์ธานี');
+      if (provinces.has(province)) addresses.add(province);
+    }
+  }
+  if (!parsed.province) parsed.province = [...addresses].join('-');
+  const { start, end } = dates;
+  if (parsed.date || !start || !end) return;
+  const last = [end.day, end.name, end.year].join(' ');
+  const first = [start.day, start.name, start.year].join(' ');
+  const range = first === last ? last : start.year === end.year && start.name === end.name
+    ? start.day + '-' + last : first + ' - ' + last;
+  const trip = splitDetails(range);
+  if (trip.countDate) Object.assign(parsed, { date: trip.date, countDate: trip.countDate });
+}
+
+async function approvalStatus(memo, auth, parsed) {
   const headers = { Cookie: auth.cookie, Referer: `${rocket.ROCKET_BASE}/main/memo_list.php` };
   const detailUrl = memo.editUrl || memo.url;
   const candidates = [];
@@ -192,6 +241,7 @@ async function approvalStatus(memo, auth) {
         const html = await detail.text();
         add(memoPdfCandidates(html, detailUrl));
         add(memoApprovalEvidenceCandidates(html, detailUrl));
+        if (memo.editUrl) fillFromEditPage(parsed, html);
       }
     } catch (error) {
       console.log(`Memo detail lookup failed for ${detailUrl}: ${error.message}`);
@@ -242,7 +292,7 @@ async function main() {
   for (const memo of memos) {
     const parsed = splitDetails(memo.detail);
     const people = splitTechniciansAndPlates(memo.technicians);
-    const status = await approvalStatus(memo, auth);
+    const status = await approvalStatus(memo, auth, parsed);
     rows.push([memo.subject, memo.detail, parsed.province, parsed.date, parsed.countDate,
       memo.creator, memo.createdAt, memo.refs, people.technicians, people.plates,
       memo.file, memo.url, status, status === APPROVED ? APPROVER : '', now]);
@@ -267,5 +317,5 @@ if (require.main === module) main().catch(error => {
   process.exit(1);
 });
 
-module.exports = { memoRange, splitDetails, splitTechniciansAndPlates, extractMemoRows,
+module.exports = { memoRange, splitDetails, fillFromEditPage, splitTechniciansAndPlates, extractMemoRows,
   tableFromResponse, memoPdfCandidates, memoApprovalEvidenceCandidates };
