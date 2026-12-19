@@ -18,6 +18,10 @@ test('Memo range begins on first day of previous Bangkok month', () => {
 });
 
 test('Memo detail yields province and inclusive count of scheduled dates', () => {
+  assert.deepEqual(splitDetails('งานติดตั้ง,งานซ่อม จ.นครราชสีมา,ชัยภูมิ วันที่ 26-27 พฤศจิกายน 2569'),
+    { province: 'นครราชสีมา-ชัยภูมิ', date: '26-27 พฤศจิกายน 2569', countDate: 2 });
+  assert.deepEqual(splitDetails('เพื่อเข้าซ่อมเครื่อง ใบงานเลขที่ 25396'),
+    { province: '', date: '', countDate: '' });
   assert.deepEqual(splitDetails('กำหนดการช่างเดินทางติดตั้ง จ.สงขลา วันที่ 12-14 ตุลาคม 2569'),
     { province: 'สงขลา', date: '12-14 ตุลาคม 2569', countDate: 3 });
   assert.deepEqual(splitDetails('กำหนดการช่างเดินทางติดตั้ง จ.เพชรบุรี วันที่ 8-9 ตุลาคม 2569'),

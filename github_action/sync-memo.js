@@ -34,7 +34,7 @@ function memoRange(now = new Date()) {
 
 function splitDetails(value) {
   const detail = String(value || '').trim();
-  const province = detail.match(/(?:จ\.|จังหวัด)\s*([ก-๙]+(?:\s*[-–]\s*[ก-๙]+)*)(?=\s|วันที่|$)/)?.[1].replace(/\s*[-–]\s*/g, '-')
+  const province = detail.match(/(?:จ\.|จังหวัด)\s*([ก-๙]+(?:\s*[-–,]\s*[ก-๙]+)*)(?=\s|วันที่|$)/)?.[1].replace(/\s*[-–,]\s*/g, '-')
     || detail.match(/สาขา\s*([ก-๙]+)/)?.[1] || '';
   const M = Object.keys(MONTHS).join('|');
   // D[-D] Month YYYY, or cross-month: D Month [YYYY] ถึง/- [YYYY] D Month YYYY; "วันที่" prefix optional
